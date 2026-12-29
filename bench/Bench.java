@@ -22,9 +22,9 @@ import java.util.stream.LongStream;
 public class Bench {
 
     static final int CUSTOMERS = 1000;
-    static final int[] CLIENTS = {1, 8, 32, 64};
-    static final int ROUNDS = 3;
-    static final int SECONDS = 3;
+    static final int[] CLIENTS = {1, 8, 64};
+    static final int ROUNDS = 5;
+    static final int SECONDS = 2;
     static final String LOCKED = "fees-with-floor";
     static final String OPEN = "fees-without-floor";
 
@@ -74,13 +74,7 @@ public class Bench {
                     b.throughput(), b.percentile(0.5), b.percentile(0.99), b.throughput() / a.throughput());
         }
 
-        try (var background = Executors.newVirtualThreadPerTaskExecutor()) {
-            Future<Run> writers = background.submit(() -> run(OPEN, 32, 5));
-            Thread.sleep(1500);
-            System.out.printf("%nmedian time to read a balance while 32 clients write: "
-                    + "%.1f ms with a floor, %.1f ms without%n", medianRead(LOCKED), medianRead(OPEN));
-            open += writers.get().latencies().length;
-        }
+        open += compareReads();
         check(LOCKED, locked);
         check(OPEN, open);
         System.out.println("both fee balances equal the number of acknowledged transfers");
@@ -123,15 +117,25 @@ public class Bench {
         }
     }
 
-    static double medianRead(String account) throws Exception {
-        long[] nanos = new long[200];
-        for (int i = 0; i < nanos.length; i++) {
-            long start = System.nanoTime();
-            balance(account);
-            nanos[i] = System.nanoTime() - start;
+    static int compareReads() throws Exception {
+        try (var background = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<Run> writers = background.submit(() -> run(OPEN, 8, 6));
+            Thread.sleep(2000);
+            List<String> accounts = List.of(LOCKED, OPEN);
+            double[][] millis = new double[2][300];
+            for (int i = 0; i < 300; i++) {
+                for (int side = 0; side < 2; side++) {
+                    long start = System.nanoTime();
+                    balance(accounts.get(side));
+                    millis[side][i] = (System.nanoTime() - start) / 1e6;
+                }
+            }
+            Arrays.sort(millis[0]);
+            Arrays.sort(millis[1]);
+            System.out.printf("%nreading a fee balance while 8 clients write, median of 300: "
+                    + "%.1f ms with a floor, %.1f ms without%n", millis[0][150], millis[1][150]);
+            return writers.get().latencies().length;
         }
-        Arrays.sort(nanos);
-        return nanos[nanos.length / 2] / 1e6;
     }
 
     static void check(String account, long acknowledged) throws Exception {
