@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.zaxxer.hikari.HikariDataSource;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
@@ -31,7 +31,10 @@ final class TestLedger implements AutoCloseable {
         while (true) {
             try {
                 return transfers.post(key, postings);
-            } catch (DataAccessException | TransactionException e) {
+            } catch (DataAccessResourceFailureException | TransactionException e) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw e;
+                }
                 unanswered.incrementAndGet();
             }
         }
