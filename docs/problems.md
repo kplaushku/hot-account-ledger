@@ -2,8 +2,8 @@
 
 Errors are `application/problem+json` as described in RFC 9457. The `type` of a problem links to its section here.
 
-A refusal (status 422) is recorded under its `Idempotency-Key`: the same request with the same key gets the same refusal
-again, even if the reason is gone by then. To try again, send a new key.
+A refusal (status 422) is recorded under its `Idempotency-Key`: the same request with the same key gets the same
+refusal again, even if the reason is gone by then. To try again, send a new key.
 
 ## Invalid request
 
@@ -36,8 +36,8 @@ again, even if the reason is gone by then. To try again, send a new key.
 
 ## Unavailable
 
-503. The connection to PostgreSQL failed, or the transfer waited more than 5 seconds for an account that other transfers
-were using. It is unknown whether the request took effect: send it again with the same `Idempotency-Key`.
+503. The connection to PostgreSQL failed, or the transfer waited more than 5 seconds for an account that other
+transfers were using. It is unknown whether the request took effect: send it again with the same `Idempotency-Key`.
 
 ## Unexpected
 
