@@ -5,3 +5,25 @@ spring:
     url: jdbc:postgresql://localhost:5432/ledger
     username: ledger
     password: ledger
+    hikari:
+      # lock timeout, the client gets a 503 and retries
+      connection-init-sql: set lock_timeout = '5s'
+  jackson:
+    # reject decimals and unknown fields
+    deserialization:
+      accept-float-as-int: false
+      fail-on-unknown-properties: true
+      fail-on-missing-creator-properties: true
+    mapper:
+      allow-coercion-of-scalars: false
+    read:
+      strict-duplicate-detection: true
+    factory:
+      constraints:
+        read:
+          max-document-length: 65536
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus

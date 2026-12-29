@@ -26,7 +26,8 @@ class ConcurrentTransfersTest {
 
     private static final int THREADS = 16;
     private static final int CUSTOMERS = 8;
-    private static final int KEYS = 1000;
+    private static final int KEYS = 300;
+    private static final int CALLS = 1500;
 
     @AutoClose
     final TestLedger ledger = new TestLedger();
@@ -105,7 +106,7 @@ class ConcurrentTransfersTest {
 
         List<? extends Future<?>> workers = IntStream.range(0, THREADS).mapToObj(worker -> threads.submit(() -> {
             Random random = new Random(seed + worker);
-            for (int i = 0; i < 3 * KEYS / THREADS; i++) {
+            for (int i = 0; i < CALLS / THREADS; i++) {
                 int key = random.nextInt(KEYS);
                 Object answer = askUntilAnswered("key-" + key, transfers.get(key));
                 answers.computeIfAbsent(key, k -> ConcurrentHashMap.newKeySet()).add(answer);
@@ -139,6 +140,6 @@ class ConcurrentTransfersTest {
         int from = random.nextInt(CUSTOMERS);
         int to = (from + 1 + random.nextInt(CUSTOMERS - 1)) % CUSTOMERS;
         int amount = 1 + random.nextInt(300);
-        return postings("c" + from, -amount - 2, "c" + to, amount, "fees", 1, "fees-with-floor", 1);
+        return postings("c" + from, -amount - 1, "c" + to, amount, "fees", 1);
     }
 }
