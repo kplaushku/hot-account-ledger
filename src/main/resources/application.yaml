@@ -8,6 +8,11 @@ spring:
     hikari:
       # lock timeout, the client gets a 503 and retries
       connection-init-sql: set lock_timeout = '5s'
+  task:
+    scheduling:
+      pool:
+        # publisher and snapshots must not block each other
+        size: 2
   jackson:
     # reject decimals and unknown fields
     deserialization:

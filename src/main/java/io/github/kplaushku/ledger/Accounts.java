@@ -49,13 +49,15 @@ class Accounts {
         return inserted == 1;
     }
 
+    /** Without a floor: last snapshot plus later postings. */
     Account find(String id) {
         return jdbc.sql("""
-                select id, currency, min_balance,
-                       coalesce(balance, (select coalesce(sum(amount), 0) from posting where account_id = account.id))
-                           as balance
-                  from account
-                 where id = :id
+                select a.id, a.currency, a.min_balance,
+                       coalesce(a.balance, coalesce(s.balance, 0) + (
+                           select coalesce(sum(amount), 0) from posting
+                            where account_id = a.id and id > coalesce(s.posting_id, 0))) as balance
+                  from account a left join balance_snapshot s on s.account_id = a.id
+                 where a.id = :id
                 """).param("id", id).query(Account.class).optional()
                 .orElseThrow(() -> new LedgerException(ACCOUNT_NOT_FOUND, "Account %s does not exist.".formatted(id)));
     }

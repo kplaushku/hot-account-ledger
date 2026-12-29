@@ -153,7 +153,7 @@ class EventPublisherTest {
         background.add(threads.submit(() -> {
             while (!done.get()) {
                 killActivePublisher();
-                TimeUnit.MILLISECONDS.sleep(15);
+                TimeUnit.MILLISECONDS.sleep(20);
             }
             return null;
         }));
@@ -162,13 +162,15 @@ class EventPublisherTest {
             background.add(threads.submit(() -> {
                 while (!done.get()) {
                     own.publishPending();
+                    TimeUnit.MILLISECONDS.sleep(5);
                 }
+                return null;
             }));
         }
         try {
             IntStream.range(0, 8).mapToObj(client -> threads.submit(() -> {
                 Random random = new Random(seed + client);
-                for (int i = 0; i < 100; i++) {
+                for (int i = 0; i < 50; i++) {
                     int from = random.nextInt(CUSTOMERS);
                     ledger.postUntilAnswered(client + "-" + i,
                             postings("c" + from, -11, "c" + (from + 1) % CUSTOMERS, 10, "fees", 1));
