@@ -3,8 +3,12 @@ package io.github.kplaushku.ledger;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.zaxxer.hikari.HikariDataSource;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 final class TestLedger implements AutoCloseable {
@@ -14,6 +18,18 @@ final class TestLedger implements AutoCloseable {
     final TransactionTemplate transaction = new TransactionTemplate(new JdbcTransactionManager(pool));
     final Accounts accounts = new Accounts(jdbc);
     final Transfers transfers = new Transfers(jdbc, transaction);
+
+    final AtomicInteger unanswered = new AtomicInteger();
+
+    Transfer postUntilAnswered(String key, List<Posting> postings) {
+        while (true) {
+            try {
+                return transfers.post(key, postings);
+            } catch (DataAccessException | TransactionException e) {
+                unanswered.incrementAndGet();
+            }
+        }
+    }
 
     long balance(String account) {
         return accounts.find(account).balance();
