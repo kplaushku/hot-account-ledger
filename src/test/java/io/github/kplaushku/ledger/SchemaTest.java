@@ -45,8 +45,9 @@ class SchemaTest {
 
     @Test
     void rejectsATransferWithoutPostings() {
-        assertThatThrownBy(() -> sql.execute("insert into transfer (posting_count) values (2)"))
-                .hasMessageContaining("does not balance");
+        assertThatThrownBy(() -> sql.execute("""
+                insert into transfer (idempotency_key, request_hash, posting_count) values ('empty', '', 2)
+                """)).hasMessageContaining("does not balance");
     }
 
     @Test
@@ -87,7 +88,8 @@ class SchemaTest {
 
     private static long insertTransfer(int postingCount, String postings) {
         return sql.queryForObject("""
-                with t as (insert into transfer (posting_count) values (%d) returning id),
+                with t as (insert into transfer (idempotency_key, request_hash, posting_count)
+                           values (gen_random_uuid(), '', %d) returning id),
                      p as (insert into posting (transfer_id, account_id, amount)
                            select t.id, x.* from t, (values %s) as x)
                 select id from t

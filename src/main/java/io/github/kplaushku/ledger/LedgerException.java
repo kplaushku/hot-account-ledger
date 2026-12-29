@@ -8,6 +8,7 @@ class LedgerException extends RuntimeException {
         INVALID_REQUEST,
         ACCOUNT_NOT_FOUND,
         ACCOUNT_DEFINED_DIFFERENTLY,
+        KEY_REUSED,
         UNKNOWN_ACCOUNT,
         MIXED_CURRENCIES,
         INSUFFICIENT_FUNDS

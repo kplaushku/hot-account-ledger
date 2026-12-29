@@ -10,11 +10,18 @@ create table account (
     constraint balance_not_below_floor check (balance >= min_balance)
 );
 
+-- one row per idempotency key, refused transfers included
 create table transfer (
-    id            bigint generated always as identity primary key,
-    posting_count int not null check (posting_count >= 2),
+    id              bigint generated always as identity primary key,
+    idempotency_key text collate "C" not null unique,
+    request_hash    bytea not null,
+    posting_count   int not null,
+    refusal_reason  text,
+    refusal_message text,
     -- not now(): a transaction can wait for locks
-    created_at    timestamptz not null default clock_timestamp()
+    created_at      timestamptz not null default clock_timestamp(),
+    check ((refusal_reason is null) = (refusal_message is null)),
+    check (case when refusal_reason is null then posting_count >= 2 else posting_count = 0 end)
 );
 
 create table posting (
@@ -43,7 +50,7 @@ begin
       into actual
       from posting p join account a on a.id = p.account_id
      where p.transfer_id = checked_id;
-    if actual.postings <> expected or actual.total <> 0 or actual.currencies <> 1 then
+    if actual.postings <> expected or actual.total <> 0 or actual.currencies > 1 then
         raise exception 'transfer % does not balance: % of % postings, % currencies, sum %',
             checked_id, actual.postings, expected, actual.currencies, actual.total
             using errcode = 'check_violation';
