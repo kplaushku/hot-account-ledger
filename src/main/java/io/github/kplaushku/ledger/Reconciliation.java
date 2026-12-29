@@ -19,7 +19,8 @@ class Reconciliation {
 
     List<Drift> findDrift() {
         return jdbc.sql("""
-                select a.id as account_id, coalesce(a.balance, s.balance) as stored, coalesce(sum(p.amount), 0) as recomputed
+                select a.id as account_id, coalesce(a.balance, s.balance) as stored,
+                       coalesce(sum(p.amount), 0) as recomputed
                   from account a
                   left join balance_snapshot s on s.account_id = a.id
                   left join posting p on p.account_id = a.id and p.id <= coalesce(s.posting_id, p.id)

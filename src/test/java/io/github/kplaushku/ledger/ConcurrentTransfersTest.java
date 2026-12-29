@@ -108,14 +108,16 @@ class ConcurrentTransfersTest {
             Random random = new Random(seed + worker);
             for (int i = 0; i < CALLS / THREADS; i++) {
                 int key = random.nextInt(KEYS);
-                answers.computeIfAbsent(key, k -> ConcurrentHashMap.newKeySet()).add(answer("key-" + key, transfers.get(key)));
+                Object answer = answer("key-" + key, transfers.get(key));
+                answers.computeIfAbsent(key, k -> ConcurrentHashMap.newKeySet()).add(answer);
             }
         })).toList();
         assertThat(workers).as("seed %d", seed)
                 .allSatisfy(worker -> assertThat(worker).succeedsWithin(60, TimeUnit.SECONDS));
 
         assertThat(answers.values()).as("answers per key, seed %d", seed).allSatisfy(set -> assertThat(set).hasSize(1));
-        assertThat(answers.values()).as("both outcomes").anySatisfy(set -> assertThat(set).hasOnlyElementsOfType(Transfer.class))
+        assertThat(answers.values()).as("both outcomes")
+                .anySatisfy(set -> assertThat(set).hasOnlyElementsOfType(Transfer.class))
                 .anySatisfy(set -> assertThat(set).hasOnlyElementsOfType(String.class));
         assertThat(ledger.jdbc.sql("select count(*) from transfer").query(Integer.class).single())
                 .isEqualTo(CUSTOMERS + answers.size());

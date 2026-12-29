@@ -125,8 +125,8 @@ class TransfersTest {
 
     @Test
     void aRetryAfterACrashBetweenCommitAndResponseGetsTheCommittedTransfer() {
-        TransactionTemplate crashing = new TransactionTemplate(new JdbcTransactionManager(losingTheFirstCommitAnswer()));
-        Transfers transfers = new Transfers(ledger.jdbc, crashing);
+        var crashing = new JdbcTransactionManager(losingTheFirstCommitAnswer());
+        Transfers transfers = new Transfers(ledger.jdbc, new TransactionTemplate(crashing));
         List<Posting> postings = postings("alice", -100, "bob", 100);
 
         assertThatThrownBy(() -> transfers.post("k", postings)).isInstanceOf(DataAccessException.class);
@@ -142,8 +142,8 @@ class TransfersTest {
             @Override
             public Connection getConnection() throws SQLException {
                 Connection real = super.getConnection();
-                return (Connection) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {Connection.class},
-                        (proxy, method, arguments) -> {
+                return (Connection) Proxy.newProxyInstance(
+                        getClass().getClassLoader(), new Class<?>[] {Connection.class}, (proxy, method, arguments) -> {
                             try {
                                 Object result = method.invoke(real, arguments);
                                 if (method.getName().equals("commit") && lost.compareAndSet(false, true)) {
