@@ -146,6 +146,8 @@ class Transfers {
                     update account a set balance = a.balance + change.amount
                       from (select account_id, sum(amount)::bigint as amount from p group by account_id) change
                      where a.id = change.account_id and a.min_balance is not null
+                ), o as (
+                    insert into outbox (transfer_id) select id from t
                 )
                 select id, created_at from t
                 """)

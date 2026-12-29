@@ -14,13 +14,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.dao.DataAccessException;
-import org.springframework.transaction.TransactionException;
 
 class ConcurrentTransfersTest {
 
@@ -33,8 +31,6 @@ class ConcurrentTransfersTest {
     final TestLedger ledger = new TestLedger();
     @AutoClose
     final ExecutorService threads = Executors.newFixedThreadPool(THREADS + 1);
-
-    final AtomicInteger lostConnections = new AtomicInteger();
 
     @BeforeEach
     void accounts() {
@@ -77,13 +73,14 @@ class ConcurrentTransfersTest {
     @Test
     void aRepeatedKeyGetsOneAnswerFromManyThreads() {
         postRandomTransfers();
-        assertThat(lostConnections).hasValue(0);
+        assertThat(ledger.unanswered).hasValue(0);
     }
 
     @Test
     void aRepeatedKeyGetsOneAnswerWhileConnectionsAreKilled() {
-        Future<?> killer = threads.submit(() -> {
-            while (!Thread.currentThread().isInterrupted()) {
+        AtomicBoolean done = new AtomicBoolean();
+        threads.submit(() -> {
+            while (!done.get()) {
                 ledger.jdbc.sql("""
                         select pg_terminate_backend(pid) from pg_stat_activity
                          where datname = current_database() and pid <> pg_backend_pid()
@@ -93,9 +90,12 @@ class ConcurrentTransfersTest {
             }
             return null;
         });
-        postRandomTransfers();
-        killer.cancel(true);
-        assertThat(lostConnections).as("lost connections").hasPositiveValue();
+        try {
+            postRandomTransfers();
+        } finally {
+            done.set(true);
+        }
+        assertThat(ledger.unanswered).as("calls that lost their connection").hasPositiveValue();
     }
 
     private void postRandomTransfers() {
@@ -108,8 +108,7 @@ class ConcurrentTransfersTest {
             Random random = new Random(seed + worker);
             for (int i = 0; i < CALLS / THREADS; i++) {
                 int key = random.nextInt(KEYS);
-                Object answer = askUntilAnswered("key-" + key, transfers.get(key));
-                answers.computeIfAbsent(key, k -> ConcurrentHashMap.newKeySet()).add(answer);
+                answers.computeIfAbsent(key, k -> ConcurrentHashMap.newKeySet()).add(answer("key-" + key, transfers.get(key)));
             }
         })).toList();
         assertThat(workers).as("seed %d", seed)
@@ -123,16 +122,12 @@ class ConcurrentTransfersTest {
         ledger.assertInvariants();
     }
 
-    private Object askUntilAnswered(String key, List<Posting> postings) {
-        while (true) {
-            try {
-                return ledger.transfers.post(key, postings);
-            } catch (LedgerException e) {
-                assertThat(e.reason).isEqualTo(LedgerException.Reason.INSUFFICIENT_FUNDS);
-                return e.getMessage();
-            } catch (DataAccessException | TransactionException e) {
-                lostConnections.incrementAndGet();
-            }
+    private Object answer(String key, List<Posting> postings) {
+        try {
+            return ledger.postUntilAnswered(key, postings);
+        } catch (LedgerException e) {
+            assertThat(e.reason).isEqualTo(LedgerException.Reason.INSUFFICIENT_FUNDS);
+            return e.getMessage();
         }
     }
 
