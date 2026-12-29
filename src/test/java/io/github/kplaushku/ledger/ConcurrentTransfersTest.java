@@ -79,12 +79,18 @@ class ConcurrentTransfersTest {
     @Test
     void aRepeatedKeyGetsOneAnswerWhileConnectionsAreKilled() {
         AtomicBoolean done = new AtomicBoolean();
-        threads.submit(() -> {
+        Future<?> killing = threads.submit(() -> {
             while (!done.get()) {
-                ledger.jdbc.sql("""
-                        select pg_terminate_backend(pid) from pg_stat_activity
-                         where datname = current_database() and pid <> pg_backend_pid()
-                         order by random() limit 1
+                ledger.killer.sql("""
+                        with sessions as (
+                            select pid from pg_stat_activity
+                             where datname = current_database() and pid <> pg_backend_pid()
+                        ), victim as (
+                            select pid from sessions
+                             where (select count(*) from sessions) > 8
+                             order by random() limit 1
+                        )
+                        select pg_terminate_backend(pid) from victim
                         """).query(Boolean.class).optional();
                 TimeUnit.MILLISECONDS.sleep(5);
             }
@@ -95,6 +101,7 @@ class ConcurrentTransfersTest {
         } finally {
             done.set(true);
         }
+        assertThat(killing).succeedsWithin(5, TimeUnit.SECONDS);
         assertThat(ledger.unanswered).as("calls that lost their connection").hasPositiveValue();
     }
 

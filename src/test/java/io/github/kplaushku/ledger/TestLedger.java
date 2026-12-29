@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -19,6 +20,10 @@ final class TestLedger implements AutoCloseable {
     final Accounts accounts = new Accounts(jdbc);
     final Transfers transfers = new Transfers(jdbc, transaction);
     final Reconciliation reconciliation = new Reconciliation(jdbc);
+
+    private final SingleConnectionDataSource outsideThePool = new SingleConnectionDataSource(
+            pool.getJdbcUrl(), pool.getUsername(), pool.getPassword(), true);
+    final JdbcClient killer = JdbcClient.create(outsideThePool);
 
     final AtomicInteger unanswered = new AtomicInteger();
 
@@ -46,6 +51,7 @@ final class TestLedger implements AutoCloseable {
 
     @Override
     public void close() {
+        outsideThePool.destroy();
         pool.close();
     }
 }

@@ -208,7 +208,7 @@ class EventPublisherTest {
     }
 
     private int killActivePublisher() {
-        return ledger.jdbc.sql("""
+        return ledger.killer.sql("""
                 select pg_terminate_backend(l.pid) from pg_locks l join pg_database d on d.oid = l.database
                  where l.locktype = 'advisory' and l.granted and d.datname = current_database()
                 """).query(Boolean.class).list().size();
