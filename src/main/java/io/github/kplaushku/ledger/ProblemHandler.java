@@ -41,8 +41,9 @@ class ProblemHandler extends ResponseEntityExceptionHandler {
         TransactionException.class})
     ProblemDetail unavailable(Exception e) {
         logger.warn("The database did not answer: " + e);
-        return problem(HttpStatus.SERVICE_UNAVAILABLE, "UNAVAILABLE", "The database did not answer, so the request may or "
-                + "may not have taken effect. Send it again, with the same Idempotency-Key if it has one.");
+        return problem(HttpStatus.SERVICE_UNAVAILABLE, "UNAVAILABLE",
+                "The database did not answer, so the request may or may not have taken effect. "
+                        + "Send it again, with the same Idempotency-Key if it has one.");
     }
 
     @ExceptionHandler
@@ -69,7 +70,7 @@ class ProblemHandler extends ResponseEntityExceptionHandler {
 
     private static String field(JacksonException json) {
         String path = json.getPath().stream()
-                .map(step -> step.getPropertyName() == null ? "[" + step.getIndex() + "]" : "." + step.getPropertyName())
+                .map(at -> at.getPropertyName() == null ? "[" + at.getIndex() + "]" : "." + at.getPropertyName())
                 .collect(Collectors.joining());
         return path.isEmpty() ? "" : path.substring(1) + ": ";
     }

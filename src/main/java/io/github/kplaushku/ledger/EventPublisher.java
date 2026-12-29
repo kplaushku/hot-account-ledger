@@ -33,6 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
 class EventPublisher {
 
     private static final Logger log = LoggerFactory.getLogger(EventPublisher.class);
+    private static final String TYPE = "io.github.kplaushku.ledger.transfer.posted";
     private static final int BATCH = 100;
     private static final long ADVISORY_LOCK = 4_242_001;
 
@@ -75,7 +76,8 @@ class EventPublisher {
     int publishBatch() {
         return transaction.execute(status -> {
             // separate statement, the read must start after the lock is held
-            boolean active = jdbc.sql("select pg_try_advisory_xact_lock(?)").param(ADVISORY_LOCK).query(Boolean.class).single();
+            boolean active = jdbc.sql("select pg_try_advisory_xact_lock(?)")
+                    .param(ADVISORY_LOCK).query(Boolean.class).single();
             List<Transfer> batch = active ? nextBatch() : List.of();
             if (!batch.isEmpty()) {
                 send(batch);
@@ -106,8 +108,8 @@ class EventPublisher {
     }
 
     private void send(List<Transfer> batch) {
-        List<Event> events = batch.stream().map(transfer -> new Event("1.0", "io.github.kplaushku.ledger.transfer.posted",
-                source, Long.toString(transfer.id()), transfer.createdAt(), transfer)).toList();
+        List<Event> events = batch.stream().map(t ->
+                new Event("1.0", TYPE, source, Long.toString(t.id()), t.createdAt(), t)).toList();
         HttpRequest request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/cloudevents-batch+json")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(events))).build();

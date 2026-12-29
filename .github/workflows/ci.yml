@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  ci:
+  test:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -26,3 +26,39 @@ jobs:
           java-version: 21
           cache: maven
       - run: ./mvnw -B -ntp verify
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-output
+          path: target/surefire-reports
+
+  quick-start:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker compose up --build --wait
+      - run: sh examples/quickstart.sh | tee answers.txt
+      - name: Compare the answers with the README
+        run: |
+          sed -n 6p answers.txt | jq -e '.postings | length == 3'
+          test "$(sed -n 6p answers.txt)" = "$(sed -n 7p answers.txt)"
+          sed -n 8p answers.txt | jq -e '.balance == 970'
+          sed -n 9p answers.txt | jq -e '.title == "Insufficient funds"'
+          timeout 30 sh -c 'until docker compose logs events | grep -q "\"id\":\"2\""; do sleep 1; done'
+          docker compose run --rm ledger reconcile
+      - run: docker compose down --volumes
+      - run: bench/run.sh
+
+  ci:
+    if: always()
+    needs: [test, quick-start]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - run: test "$TEST" = success && test "$QUICK_START" = success
+        env:
+          TEST: ${{ needs.test.result }}
+          QUICK_START: ${{ needs.quick-start.result }}

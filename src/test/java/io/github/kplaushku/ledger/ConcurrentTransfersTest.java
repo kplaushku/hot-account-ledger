@@ -4,10 +4,12 @@ import static io.github.kplaushku.ledger.TransfersTest.postings;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -71,20 +73,26 @@ class ConcurrentTransfersTest {
     }
 
     @Test
-    void aRepeatedKeyGetsOneAnswerFromManyThreads() {
+    void aRepeatedKeyGetsOneAnswerFromManyThreads() throws Exception {
         postRandomTransfers();
         assertThat(ledger.unanswered).hasValue(0);
     }
 
     @Test
-    void aRepeatedKeyGetsOneAnswerWhileConnectionsAreKilled() {
+    void aRepeatedKeyGetsOneAnswerWhileConnectionsAreKilled() throws Exception {
         AtomicBoolean done = new AtomicBoolean();
-        threads.submit(() -> {
+        Future<?> killing = threads.submit(() -> {
             while (!done.get()) {
-                ledger.jdbc.sql("""
-                        select pg_terminate_backend(pid) from pg_stat_activity
-                         where datname = current_database() and pid <> pg_backend_pid()
-                         order by random() limit 1
+                ledger.killer.sql("""
+                        with sessions as (
+                            select pid from pg_stat_activity
+                             where datname = current_database() and pid <> pg_backend_pid()
+                        ), victim as (
+                            select pid from sessions
+                             where (select count(*) from sessions) > 8
+                             order by random() limit 1
+                        )
+                        select pg_terminate_backend(pid) from victim
                         """).query(Boolean.class).optional();
                 TimeUnit.MILLISECONDS.sleep(5);
             }
@@ -95,27 +103,31 @@ class ConcurrentTransfersTest {
         } finally {
             done.set(true);
         }
+        assertThat(killing).succeedsWithin(5, TimeUnit.SECONDS);
         assertThat(ledger.unanswered).as("calls that lost their connection").hasPositiveValue();
     }
 
-    private void postRandomTransfers() {
+    private void postRandomTransfers() throws Exception {
         long seed = System.nanoTime();
         List<List<Posting>> transfers = new Random(seed).ints(KEYS, 0, Integer.MAX_VALUE)
                 .mapToObj(n -> randomTransfer(new Random(n))).toList();
         Map<Integer, Set<Object>> answers = new ConcurrentHashMap<>();
 
-        List<? extends Future<?>> workers = IntStream.range(0, THREADS).mapToObj(worker -> threads.submit(() -> {
-            Random random = new Random(seed + worker);
+        List<Callable<Void>> clients = IntStream.range(0, THREADS).<Callable<Void>>mapToObj(client -> () -> {
+            Random random = new Random(seed + client);
             for (int i = 0; i < CALLS / THREADS; i++) {
                 int key = random.nextInt(KEYS);
-                answers.computeIfAbsent(key, k -> ConcurrentHashMap.newKeySet()).add(answer("key-" + key, transfers.get(key)));
+                Object answer = answer("key-" + key, transfers.get(key));
+                answers.computeIfAbsent(key, k -> ConcurrentHashMap.newKeySet()).add(answer);
             }
-        })).toList();
-        assertThat(workers).as("seed %d", seed)
-                .allSatisfy(worker -> assertThat(worker).succeedsWithin(60, TimeUnit.SECONDS));
+            return null;
+        }).toList();
+        assertThat(threads.invokeAll(clients, 60, TimeUnit.SECONDS)).as("clients, seed %d", seed)
+                .allSatisfy(client -> assertThat(client).succeedsWithin(Duration.ZERO));
 
         assertThat(answers.values()).as("answers per key, seed %d", seed).allSatisfy(set -> assertThat(set).hasSize(1));
-        assertThat(answers.values()).as("both outcomes").anySatisfy(set -> assertThat(set).hasOnlyElementsOfType(Transfer.class))
+        assertThat(answers.values()).as("both outcomes")
+                .anySatisfy(set -> assertThat(set).hasOnlyElementsOfType(Transfer.class))
                 .anySatisfy(set -> assertThat(set).hasOnlyElementsOfType(String.class));
         assertThat(ledger.jdbc.sql("select count(*) from transfer").query(Integer.class).single())
                 .isEqualTo(CUSTOMERS + answers.size());

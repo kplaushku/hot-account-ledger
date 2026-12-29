@@ -74,7 +74,7 @@ class Transfers {
             Accounts.requireId(posting.account());
             if (posting.amount() == 0 || posting.amount() > MAX_AMOUNT || posting.amount() < -MAX_AMOUNT) {
                 throw new LedgerException(INVALID_REQUEST,
-                        "An amount is a whole number of minor units, not 0, between -%1$d and %1$d.".formatted(MAX_AMOUNT));
+                        "An amount is a whole number of minor units, not 0, from -%1$d to %1$d.".formatted(MAX_AMOUNT));
             }
         }
         long sum = postings.stream().mapToLong(Posting::amount).sum();
@@ -113,7 +113,7 @@ class Transfers {
         List<String> currencies = accounts.values().stream().map(Account::currency).distinct().sorted().toList();
         if (currencies.size() > 1) {
             return Optional.of(new LedgerException(MIXED_CURRENCIES,
-                    "A transfer has one currency, these accounts have %s.".formatted(String.join(" and ", currencies))));
+                    "A transfer has one currency, these accounts have " + String.join(" and ", currencies) + "."));
         }
         for (var entry : changes.entrySet()) {
             Account account = accounts.get(entry.getKey());
@@ -181,7 +181,7 @@ class Transfers {
                 """).param("key", key).query((row, n) -> {
                     if (!MessageDigest.isEqual(hash, row.getBytes("request_hash"))) {
                         throw new LedgerException(KEY_REUSED,
-                                "This Idempotency-Key belongs to a different transfer. Use a new key for a new transfer.");
+                                "This Idempotency-Key belongs to another transfer. Use a new key for a new transfer.");
                     }
                     String reason = row.getString("refusal_reason");
                     return reason == null

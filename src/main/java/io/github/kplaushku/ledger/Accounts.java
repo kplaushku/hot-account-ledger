@@ -30,8 +30,8 @@ class Accounts {
             throw new LedgerException(INVALID_REQUEST, "currency must be three capital letters, for example EUR.");
         }
         if (minBalance != null && (minBalance > 0 || minBalance < -Transfers.MAX_AMOUNT)) {
-            throw new LedgerException(INVALID_REQUEST, "minBalance must be null, or between -%d and 0: an account opens empty."
-                    .formatted(Transfers.MAX_AMOUNT));
+            throw new LedgerException(INVALID_REQUEST,
+                    "minBalance is null, or from -%d to 0: an account opens empty.".formatted(Transfers.MAX_AMOUNT));
         }
         int inserted = jdbc.sql("""
                 insert into account (id, currency, min_balance, balance)
@@ -81,8 +81,8 @@ class Accounts {
 
     static void requireId(String id) {
         if (id == null || !ID.matcher(id).matches()) {
-            throw new LedgerException(INVALID_REQUEST, "An account id is 1 to 64 characters: lower case letters, digits "
-                    + "and : . _ - after the first.");
+            throw new LedgerException(INVALID_REQUEST,
+                    "An account id is 1 to 64 characters: lower case letters, digits, and : . _ - after the first.");
         }
     }
 }

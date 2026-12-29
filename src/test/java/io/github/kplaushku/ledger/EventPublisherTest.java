@@ -68,7 +68,8 @@ class EventPublisherTest {
         assertThat(endpoint.events).singleElement().hasToString("""
                 {"specversion":"1.0","type":"io.github.kplaushku.ledger.transfer.posted","source":"/test","id":"%1$d",\
                 "time":"%2$s","data":{"id":%1$d,"createdAt":"%2$s","postings":[{"account":"bank","amount":-100},\
-                {"account":"c0","amount":99},{"account":"fees","amount":1}]}}""".formatted(transfer.id(), transfer.createdAt()));
+                {"account":"c0","amount":99},{"account":"fees","amount":1}]}}""".formatted(
+                transfer.id(), transfer.createdAt()));
         assertThat(metrics.get("ledger.outbox.age").gauge().value()).isZero();
     }
 
@@ -207,7 +208,7 @@ class EventPublisherTest {
     }
 
     private int killActivePublisher() {
-        return ledger.jdbc.sql("""
+        return ledger.killer.sql("""
                 select pg_terminate_backend(l.pid) from pg_locks l join pg_database d on d.oid = l.database
                  where l.locktype = 'advisory' and l.granted and d.datname = current_database()
                 """).query(Boolean.class).list().size();

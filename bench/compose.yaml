@@ -1,0 +1,24 @@
+name: hot-account-ledger-bench
+
+services:
+  postgres:
+    extends:
+      file: ../compose.yaml
+      service: postgres
+
+  ledger:
+    extends:
+      file: ../compose.yaml
+      service: ledger
+    environment:
+      LEDGER_EVENTS_URL: "false"
+    ports: !reset []
+
+  bench:
+    build:
+      context: ..
+      target: build
+    command: java bench/Bench.java http://ledger:8080
+    depends_on:
+      ledger:
+        condition: service_healthy
