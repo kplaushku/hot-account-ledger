@@ -1,0 +1,144 @@
+package io.github.kplaushku.ledger;
+
+import static io.github.kplaushku.ledger.TransfersTest.postings;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.TransactionException;
+
+class ConcurrentTransfersTest {
+
+    private static final int THREADS = 16;
+    private static final int CUSTOMERS = 8;
+    private static final int KEYS = 1000;
+
+    @AutoClose
+    final TestLedger ledger = new TestLedger();
+    @AutoClose
+    final ExecutorService threads = Executors.newFixedThreadPool(THREADS + 1);
+
+    final AtomicInteger lostConnections = new AtomicInteger();
+
+    @BeforeEach
+    void accounts() {
+        ledger.accounts.open("bank", "EUR", null);
+        ledger.accounts.open("fees", "EUR", null);
+        ledger.accounts.open("fees-with-floor", "EUR", 0L);
+        for (int i = 0; i < CUSTOMERS; i++) {
+            ledger.accounts.open("c" + i, "EUR", 0L);
+            ledger.transfers.post("open-" + i, postings("bank", -500, "c" + i, 500));
+        }
+    }
+
+    @Test
+    void transfersThatPayTheSameOpenAccountDoNotWaitForEachOther() {
+        ledger.transaction.execute(stillOpen -> {
+            ledger.transfers.post("first", postings("c0", -10, "c1", 9, "fees", 1));
+
+            Future<Transfer> other = threads.submit(
+                    () -> ledger.transfers.post("second", postings("c2", -10, "c3", 9, "fees", 1)));
+            assertThat(other).succeedsWithin(5, TimeUnit.SECONDS);
+            return null;
+        });
+        assertThat(ledger.balance("fees")).isEqualTo(2);
+    }
+
+    @Test
+    void transfersThatPayTheSameAccountWithAFloorDoWait() {
+        Future<Transfer> other = ledger.transaction.execute(stillOpen -> {
+            ledger.transfers.post("first", postings("c0", -10, "c1", 9, "fees-with-floor", 1));
+
+            Future<Transfer> waiting = threads.submit(
+                    () -> ledger.transfers.post("second", postings("c2", -10, "c3", 9, "fees-with-floor", 1)));
+            assertThatThrownBy(() -> waiting.get(500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+            return waiting;
+        });
+        assertThat(other).succeedsWithin(5, TimeUnit.SECONDS);
+        assertThat(ledger.balance("fees-with-floor")).isEqualTo(2);
+    }
+
+    @Test
+    void aRepeatedKeyGetsOneAnswerFromManyThreads() {
+        postRandomTransfers();
+        assertThat(lostConnections).hasValue(0);
+    }
+
+    @Test
+    void aRepeatedKeyGetsOneAnswerWhileConnectionsAreKilled() {
+        Future<?> killer = threads.submit(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                ledger.jdbc.sql("""
+                        select pg_terminate_backend(pid) from pg_stat_activity
+                         where datname = current_database() and pid <> pg_backend_pid()
+                         order by random() limit 1
+                        """).query(Boolean.class).optional();
+                TimeUnit.MILLISECONDS.sleep(5);
+            }
+            return null;
+        });
+        postRandomTransfers();
+        killer.cancel(true);
+        assertThat(lostConnections).as("lost connections").hasPositiveValue();
+    }
+
+    private void postRandomTransfers() {
+        long seed = System.nanoTime();
+        List<List<Posting>> transfers = new Random(seed).ints(KEYS, 0, Integer.MAX_VALUE)
+                .mapToObj(n -> randomTransfer(new Random(n))).toList();
+        Map<Integer, Set<Object>> answers = new ConcurrentHashMap<>();
+
+        List<? extends Future<?>> workers = IntStream.range(0, THREADS).mapToObj(worker -> threads.submit(() -> {
+            Random random = new Random(seed + worker);
+            for (int i = 0; i < 3 * KEYS / THREADS; i++) {
+                int key = random.nextInt(KEYS);
+                Object answer = askUntilAnswered("key-" + key, transfers.get(key));
+                answers.computeIfAbsent(key, k -> ConcurrentHashMap.newKeySet()).add(answer);
+            }
+        })).toList();
+        assertThat(workers).as("seed %d", seed)
+                .allSatisfy(worker -> assertThat(worker).succeedsWithin(60, TimeUnit.SECONDS));
+
+        assertThat(answers.values()).as("answers per key, seed %d", seed).allSatisfy(set -> assertThat(set).hasSize(1));
+        assertThat(answers.values()).as("both outcomes").anySatisfy(set -> assertThat(set).hasOnlyElementsOfType(Transfer.class))
+                .anySatisfy(set -> assertThat(set).hasOnlyElementsOfType(String.class));
+        assertThat(ledger.jdbc.sql("select count(*) from transfer").query(Integer.class).single())
+                .isEqualTo(CUSTOMERS + answers.size());
+        ledger.assertInvariants();
+    }
+
+    private Object askUntilAnswered(String key, List<Posting> postings) {
+        while (true) {
+            try {
+                return ledger.transfers.post(key, postings);
+            } catch (LedgerException e) {
+                assertThat(e.reason).isEqualTo(LedgerException.Reason.INSUFFICIENT_FUNDS);
+                return e.getMessage();
+            } catch (DataAccessException | TransactionException e) {
+                lostConnections.incrementAndGet();
+            }
+        }
+    }
+
+    private static List<Posting> randomTransfer(Random random) {
+        int from = random.nextInt(CUSTOMERS);
+        int to = (from + 1 + random.nextInt(CUSTOMERS - 1)) % CUSTOMERS;
+        int amount = 1 + random.nextInt(300);
+        return postings("c" + from, -amount - 2, "c" + to, amount, "fees", 1, "fees-with-floor", 1);
+    }
+}
