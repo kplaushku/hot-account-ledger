@@ -4,3 +4,5 @@ create table balance_snapshot (
     posting_id bigint not null,
     balance    bigint not null
 );
+
+create index account_without_floor on account (id) where min_balance is null;
