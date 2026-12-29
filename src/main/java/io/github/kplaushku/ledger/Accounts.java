@@ -4,6 +4,8 @@ import static io.github.kplaushku.ledger.LedgerException.Reason.ACCOUNT_DEFINED_
 import static io.github.kplaushku.ledger.LedgerException.Reason.ACCOUNT_NOT_FOUND;
 import static io.github.kplaushku.ledger.LedgerException.Reason.INVALID_REQUEST;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -56,6 +58,23 @@ class Accounts {
                  where id = :id
                 """).param("id", id).query(Account.class).optional()
                 .orElseThrow(() -> new LedgerException(ACCOUNT_NOT_FOUND, "Account %s does not exist.".formatted(id)));
+    }
+
+    record Entry(long id, long transferId, long amount, Instant createdAt) {
+    }
+
+    List<Entry> entries(String id, long before, int limit) {
+        List<Entry> entries = jdbc.sql("""
+                select p.id, p.transfer_id, p.amount, t.created_at
+                  from posting p join transfer t on t.id = p.transfer_id
+                 where p.account_id = :id and p.id < :before
+                 order by p.id desc
+                 limit :limit
+                """).param("id", id).param("before", before).param("limit", limit).query(Entry.class).list();
+        if (entries.isEmpty()) {
+            find(id);
+        }
+        return entries;
     }
 
     static void requireId(String id) {
